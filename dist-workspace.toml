@@ -15,4 +15,5 @@ post-announce-jobs = [ "./note" ]
 install-path = "CARGO_HOME"
 
 [dist.github-custom-runners]
+aarch64-apple-darwin = "macos-latest"
 aarch64-pc-windows-gnullvm = "windows-latest"

@@ -138,16 +138,15 @@ jobs:
         with:
           "bun-version": "latest"
       - name: "Install frontend dependencies"
-        working-directory: "frontend"
-        run: "bun install"
+        run: "bun install --cwd frontend"
       - name: "Setup LLVM-MinGW Toolchain"
         if: "runner.os == 'Windows' && contains(join(matrix.targets, ','), 'aarch64')"
         run: |
           echo "Downloading x86_64 LLVM-MinGW cross-compiler..."
           curl -sSL --fail "https://github.com/mstorsjo/llvm-mingw/releases/download/20240619/llvm-mingw-20240619-ucrt-x86_64.zip" -o llvm-mingw.zip
 
-          mkdir -p llvm_toolchain
-          unzip -q llvm-mingw.zip -d llvm_toolchain
+          # NOTE: `unzip` isn't available on every Windows runner image, 7-Zip is.
+          7z x -y -bso0 llvm-mingw.zip -ollvm_toolchain
 
           TOOLCHAIN_ROOT=$(ls -d llvm_toolchain/llvm-mingw-*)
 
