@@ -1,0 +1,79 @@
+name: Deploy docs
+
+on:
+    workflow_dispatch:
+    pull_request:
+    push:
+        tags:
+            - "**[0-9]+.[0-9]+.[0-9]+*"
+
+permissions:
+    contents: read
+    pages: write
+    id-token: write
+    actions: read
+
+concurrency:
+    group: "pages"
+    cancel-in-progress: true
+
+jobs:
+    build-and-deploy:
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        runs-on: ubuntu-latest
+        if: ${{ github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch' }}
+        steps:
+            - name: Install Rust toolchain
+              uses: dtolnay/rust-toolchain@stable
+
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: latest
+
+            - name: Checkout repository
+              uses: actions/checkout@v4
+              with:
+                  submodules: recursive
+
+            - name: Setup Rust cache
+              uses: Swatinem/rust-cache@v2
+              with:
+                  cache-all-crates: true
+
+            - name: Cache Bun dependencies
+              uses: actions/cache@v4
+              with:
+                  path: ~/.bun/install/cache
+                  key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lockb') }}
+                  restore-keys: |
+                      ${{ runner.os }}-bun-
+
+            - name: Install frontend dependencies
+              working-directory: frontend
+              run: bun install
+
+            - name: Install docs dependencies
+              working-directory: docs
+              run: bun install
+
+            - name: Generate rustdocs and copy them to docs' public directory
+              working-directory: docs
+              run: |
+                  bun run auto_api
+
+            - name: Build docs
+              working-directory: docs
+              run: |
+                  bun run build
+
+            - name: Upload Pages artifact
+              uses: actions/upload-pages-artifact@v3
+              with:
+                  path: "docs/doc_build"
+
+            - name: Deploy to GitHub Pages
+              id: deployment
+              uses: actions/deploy-pages@v4

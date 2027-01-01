@@ -3,11 +3,13 @@
 **/package-lock.json
 **/pnpm-lock.yaml
 **/*.rs.bk
-**/CHANGELOG.txt
-**/TODO.txt
+**/CHANGELOG.md
+**/TODO.md
 **/bun.lock
 **/.tsbuildinfo
 **/.env
 **/node_modules
 **/target
 **/test
+**/docs/doc_build
+**/docs/src/public/auto_api

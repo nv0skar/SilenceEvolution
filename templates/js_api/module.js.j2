@@ -1,0 +1,21 @@
+{{ mark }}
+
+"use strict";
+
+import { BASE_URL, toBody } from "./common.js";
+
+export const {{ module.object }} = {
+{% for function in module.functions %}
+    /** {{ function.description }} ({{ function.method | upper }} {{ function.route }}) */
+    {{ function.name }}: async function ({{ function.args | join(", ") }}) {
+{% if function.data == "body" %}
+        const response = await axios.{{ function.method }}(`{{ function.url }}`, toBody({{ function.data_arg }}));
+{% elif function.data == "query" %}
+        const response = await axios.{{ function.method }}(`{{ function.url }}`, { params: toBody({{ function.data_arg }}) });
+{% else %}
+        const response = await axios.{{ function.method }}(`{{ function.url }}`);
+{% endif %}
+        return response.data;
+    },
+{% endfor %}
+};

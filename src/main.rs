@@ -18,6 +18,7 @@ use runtime::handle_main;
 
 use server::serve;
 
+use std::io::IsTerminal;
 use std::net::SocketAddr;
 
 use rustyrosetta::*;
@@ -102,7 +103,25 @@ nest! {
                 },
 
                 #[command(about = "Runs Silence's migrations.")]
-                Migrations
+                Migrations,
+
+                #[command(about = "Generates the project's front-end JS API.")]
+                Api,
+
+                #[command(about = "Pulls the project's templates (e.g. the web front-end), keeping your changes.")]
+                Pull {
+                    #[arg(id = "templates", help = "Templates to pull (all of them if not interactive).")]
+                    names: Vec<CompactString>,
+
+                    #[arg(long = "url", help = "Pulls a custom template from its GitHub repository's URL (it's added to the project's templates).")]
+                    url: Option<CompactString>,
+
+                    #[arg(long = "path", default_value = "web", help = "Folders (or files) of the custom template to pull.")]
+                    paths: Vec<CompactString>,
+
+                    #[arg(long = "tag", help = "Git tag of the custom template to pull (the latest one by default).")]
+                    tag: Option<CompactString>,
+                }
             }
         >
     }
@@ -488,6 +507,135 @@ async fn try_main() -> Result<ResultContext> {
             } else {
                 Err(eyre!(""))
             }
+        }
+
+        Some(Subcommands::Api) => {
+            // Loads Silence's app's context.
+            let Some(app_cx) = AppCx::from_workspace().await? else {
+                return Err(eyre!(
+                    "We couldn't find a Silence project in the current working directory."
+                )
+                .suggestion("Create a new Silence project with the `new` subcommand."));
+            };
+
+            DatabasesManager::acquire()
+                .load_all(app_cx.config().read().await.into_database_config())
+                .await?;
+
+            // The JS API is generated from the runtime's endpoints.
+            app_cx.set_global_cx().await?;
+
+            let (web_dir, files) = js_api::generate().await?;
+
+            Ok(format!(
+                "JS API generated at `{}` ({} files).",
+                web_dir.join("js/api").display(),
+                files.len()
+            )
+            .into())
+        }
+
+        Some(Subcommands::Pull {
+            names,
+            url,
+            paths,
+            tag,
+        }) => {
+            // Loads Silence's app's context.
+            let Some(app_cx) = AppCx::from_workspace().await? else {
+                return Err(eyre!(
+                    "We couldn't find a Silence project in the current working directory."
+                )
+                .suggestion("Create a new Silence project with the `new` subcommand."));
+            };
+
+            let configured = app_cx.config().read().await.templates().to_owned();
+
+            // The interactive picker is shown if no template is given and stdout is a terminal.
+            let templates = match url {
+                Some(url) => CheapVec::from_vec(vec![templates::Template::from_url(
+                    &url,
+                    CheapVec::from_vec(paths),
+                    tag,
+                )?]),
+                None if names.is_empty() && std::io::stdout().is_terminal() => {
+                    pull_ui::pick_templates(configured.to_owned()).await?
+                }
+                None if names.is_empty() => configured.to_owned(),
+                None => configured
+                    .iter()
+                    .filter(|template| names.contains(template.name()))
+                    .cloned()
+                    .collect(),
+            };
+
+            if let Some(name) = names
+                .iter()
+                .find(|name| !templates.iter().any(|template| template.name() == *name))
+            {
+                return Err(eyre!(
+                    "There is no template named `{}` in `templates`.",
+                    name
+                ));
+            }
+
+            if templates.is_empty() {
+                return Ok("No templates were pulled.".into());
+            }
+
+            // New templates are added to the project's templates.
+            {
+                let mut config_guard = app_cx.config().write().await;
+
+                let new_templates = templates
+                    .iter()
+                    .filter(|template| {
+                        !configured
+                            .iter()
+                            .any(|_template| _template.name() == template.name())
+                    })
+                    .cloned()
+                    .collect::<CheapVec<_>>();
+
+                if !new_templates.is_empty() {
+                    config_guard.templates_mut().extend(new_templates);
+
+                    tokio::fs::write(
+                        app_cx.workspace_root().join("config.json"),
+                        serde_json::to_string_pretty(&*config_guard)?,
+                    )
+                    .await?;
+                }
+            }
+
+            let pulled_templates =
+                templates::pull(app_cx.workspace_root(), &templates, &[]).await?;
+
+            let mut summary = CheapVec::<String>::new();
+
+            for pulled_template in &pulled_templates {
+                summary.push(format!(
+                    "Pulled `{}` ({}), {} files changed.",
+                    pulled_template.name(),
+                    pulled_template.version(),
+                    pulled_template.files().len()
+                ));
+
+                for file in pulled_template.files() {
+                    summary.push(format!("  {:<9} {}", file.status(), file.path().display()));
+                }
+            }
+
+            if pulled_templates.iter().any(|pulled_template| {
+                pulled_template
+                    .files()
+                    .iter()
+                    .any(|file| *file.status() == templates::PulledFileStatus::Conflict)
+            }) {
+                summary.push("Some files have conflicts, solve them before pulling again.".into());
+            }
+
+            Ok(summary.join("\n").into())
         }
 
         _ => unreachable!(),

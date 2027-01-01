@@ -1,0 +1,31 @@
+{{ mark }}
+
+"use strict";
+
+/** Base URL of the endpoints of version `v1` (e.g. the auto-generated ones). */
+const BASE_URL = "{{ base_url }}";
+
+/**
+ * Base URL of Silence's internal endpoints (login, logout, whoami).
+ * NOTE: the login sets the session cookie, which the browser sends on every request.
+ */
+const INTERNAL_URL = "{{ internal_url }}";
+
+/**
+ * A request's body as Silence expects it (JSON): a form's `FormData` or an object. Empty fields
+ * become `null` (e.g. an optional foreign key left unselected).
+ */
+function toBody(data) {
+    const entries =
+        data instanceof FormData
+            ? Object.fromEntries(data.entries())
+            : { ...(data ?? {}) };
+
+    for (const key in entries) {
+        if (entries[key] === "") entries[key] = null;
+    }
+
+    return entries;
+}
+
+export { BASE_URL, INTERNAL_URL, toBody };

@@ -18,6 +18,8 @@ pub enum EndpointsManagerOperation {
     Set,
     Delete,
     Generate,
+    ListGenerated,
+    Regenerate,
 }
 
 impl AnyExt for EndpointsManager {
@@ -115,7 +117,8 @@ impl AnyHttpExecutor for EndpointsManager {
                     ))?;
                 }
 
-                AppCx::acquire()
+                // Auto-generated endpoints with the same route are replaced by the new one.
+                let replaced = AppCx::acquire()
                     .add_endpoint(target_file, simple_endpoint)
                     .await
                     .map_err(|err| {
@@ -125,6 +128,8 @@ impl AnyHttpExecutor for EndpointsManager {
                                 .to_compact_string(),
                         )
                     })?;
+
+                *response.body_mut() = Some(BodyValue::Json(json!({ "replaced": replaced })));
             }
             EndpointsManagerOperation::Set => {
                 let req_body = &body
@@ -188,19 +193,63 @@ impl AnyHttpExecutor for EndpointsManager {
                     })?;
             }
             EndpointsManagerOperation::Generate => {
-                let endpoints = AppCx::acquire()
-                    .build_runtime_endpoints()
-                    .await
-                    .wrap_err("There was an issue while discovering database's endpoints.")?;
+                AppCx::acquire().reload_endpoints().await?;
+            }
+            EndpointsManagerOperation::ListGenerated => {
+                let generated_endpoints = AppCx::acquire().get_generated_endpoints().await?;
 
-                // Add the endpoint to the runtime context.
-                {
-                    let mut executor_build_guard = RuntimeCx::acquire().build().write().await;
-                    *executor_build_guard.endpoints_mut() = endpoints;
+                let res = serde_json::to_value(generated_endpoints)
+                    .wrap_err("Cannot serialize endpoints.")?;
+
+                *response.body_mut() = Some(BodyValue::Json(res));
+            }
+            EndpointsManagerOperation::Regenerate => {
+                let endpoint_id = match request_params.get("endpoint_id") {
+                    Some(ParamValue::Client(Some(id))) => id.to_owned(),
+                    _ => Err(RequestError::new(
+                        StatusCode::BAD_REQUEST,
+                        "Endpoint's id to regenerate was not specified.".into(),
+                    ))?,
+                };
+
+                let generated_endpoint = AppCx::acquire()
+                    .get_generated_endpoints()
+                    .await?
+                    .into_iter()
+                    .find(|generated_endpoint| *generated_endpoint.endpoint().id() == endpoint_id)
+                    .ok_or(RequestError::new(
+                        StatusCode::NOT_FOUND,
+                        format!(
+                            "Cannot find auto-generated endpoint with id `{}`",
+                            endpoint_id
+                        )
+                        .to_compact_string(),
+                    ))?;
+
+                match (generated_endpoint.status(), generated_endpoint.replaced_by()) {
+                    (GeneratedEndpointStatus::Disabled, _) => {
+                        AppCx::acquire().regenerate_endpoint(endpoint_id).await?
+                    }
+                    (GeneratedEndpointStatus::Replaced, Some(replaced_by)) => {
+                        Err(RequestError::new(
+                            StatusCode::CONFLICT,
+                            format!(
+                                "Endpoint `{}` is replaced by `{}`, delete it to regenerate the endpoint.",
+                                endpoint_id, replaced_by
+                            )
+                            .to_compact_string(),
+                        ))?
+                    }
+                    (GeneratedEndpointStatus::TableDisabled, _) => Err(RequestError::new(
+                        StatusCode::CONFLICT,
+                        format!(
+                            "The table `{}` is skipped from discovery, remove it from `skip_discovery_tables` to regenerate the endpoint.",
+                            generated_endpoint.table().to_owned().unwrap_or_default()
+                        )
+                        .to_compact_string(),
+                    ))?,
+                    _ => (), // Already served.
                 }
-
-                // Rebuild the router.
-                RuntimeCx::acquire().build_router().await?;
             }
         }
 

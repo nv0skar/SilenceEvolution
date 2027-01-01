@@ -1,0 +1,47 @@
+# CLI
+
+Every subcommand (but `new`) runs on the project of the current folder (or the closest parent folder with a `config.json`). Debug logging is enabled with `-D` (`--debug`).
+
+## `silence new <NAME>`
+
+Creates a new project in the folder `NAME`: its `config.json`, `endpoints/`, `tests/` and `web/` folders.
+
+| Argument | Description |
+| --- | --- |
+| `--db_host` | Database's address (`127.0.0.1:3306` by default). |
+| `-n`, `--db_name` | Database's name. |
+| `-u`, `--db_user` | Database's user. |
+| `-p`, `--db_password` | Database's password. |
+| `--internal_db_name` | A separate database for Silence's users and roles (the project's database by default). |
+| `--users_table`, `--users_id_field`, `--users_name_field`, `--users_email_field`, `--users_password_field`, `--users_active_field`, `--roles_table` | The users and roles tables, see [Authentication](/guide/reference/project/authentication). |
+| `--skip_internal_migrations` | Doesn't create the users and roles tables. |
+| `--prefer_web_directory` | Creates `web/` instead of `static/` (enabled by default). |
+
+> The users and roles tables are only created if the database's name, user and password are given.
+
+## `silence run`
+
+Starts the server.
+
+| Argument | Description |
+| --- | --- |
+| `-l`, `--listen` | Listening address, if `listening_addr` isn't set. |
+| `-d`, `--display_endpoints` | Shows all the loaded endpoints on start. |
+
+## `silence migrations`
+
+Creates Silence's users and roles tables if they don't exist.
+
+## `silence api`
+
+Generates the front-end's JS API, see [JS API](/guide/reference/js_api).
+
+## `silence pull [TEMPLATES]...`
+
+Pulls the given templates, keeping your changes, see [Templates](/guide/reference/templates). Without templates, an interactive picker is shown (or all the project's templates are pulled, if not running in a terminal).
+
+| Argument | Description |
+| --- | --- |
+| `--url` | Pulls a custom template from its GitHub repository (`owner/repo` or its URL), it's added to the project's templates. |
+| `--path` | Folders (or files) of the custom template to pull (`web` by default), can be repeated. |
+| `--tag` | Git tag of the custom template to pull (the latest one by default). |

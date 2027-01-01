@@ -1,0 +1,26 @@
+# Databases
+
+The databases are set under `databases_conn`. The `main` database is the project's one, where endpoints are executed and discovered from. The `internal` database holds Silence's users and roles tables, if it's not set (`null`) the main database is used:
+
+```json
+"databases_conn": {
+    "main": {
+        "host": "127.0.0.1:3306",
+        "username": "iissi_user",
+        "password": "iissi$user",
+        "db": "my_db"
+    },
+    "internal": {
+        "host": "127.0.0.1:3306",
+        "username": "iissi_user",
+        "password": "iissi$user",
+        "db": "silence_db"
+    }
+}
+```
+
+> Only MySQL and MariaDB are supported.
+
+Databases can also be loaded, removed and restored at runtime from the admin panel (see [Admin panel](/guide/reference/admin)).
+
+Get more details at [`silence::config::DatabasesConnectionConfig`](/auto_api/silence/config/struct.DatabasesConnectionConfig.html).

@@ -1,0 +1,75 @@
+# Templates
+
+`silence pull` pulls the project's templates (see [`config.json` templates](/guide/reference/project/templates)) from GitHub, without git. It works like a `git pull --rebase`: the template's changes since the last pull are applied over your files, keeping your changes.
+
+```sh
+$ silence pull
+Pulled `web` (v1.4.0), 6 files changed.
+  merged    web/index.html
+  conflict  web/js/messages.js
+  removed   web/js/vendor/axios.min.js
+  added     web/js/libs/axios.min.js
+  added     web/js/renderers/messages.js
+  added     web/js/utils/session.js
+```
+
+Run `silence pull` without arguments to pick the templates to pull: the project's ones, the common ones (the IISSI-2 templates) and a custom repository given by its URL. Use the arrows to move, space to select and enter to pull:
+
+```
+╭────────────────────────────────────────────────────────────────────────────────────╮
+│ Pull templates  ↑/↓ move · space select · tab next field · enter pull · esc cancel │
+│ [x] web                         DEAL-US/silence-template-v3-ez-ui   web (latest)   │
+│ [ ] blank                       DEAL-US/silence-template-v3-blank   web (latest)   │
+│ Custom repository                                                                  │
+│     URL:      your-user/your-template▏                                             │
+│     Paths:    web                                                                  │
+│     Version:  latest                                                               │
+╰────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+The picked templates that aren't in the project's templates are added to them. Pull a custom template without the picker with:
+
+```sh
+$ silence pull --url https://github.com/your-user/your-template --path web --tag v1.0.0
+```
+
+The last pulled version of each template is kept in `.silence/templates/{name}/`, and every file is merged in three ways (the last pulled version, yours and the new one):
+
+```viz
+digraph Merge {
+    rankdir=LR;
+    node [fontname="Helvetica", style="rounded", shape=box];
+    edge [fontname="Helvetica"];
+
+    File   [shape=diamond, label="File"];
+    Update [label="Replaced by the new one"];
+    Keep   [label="Your changes kept"];
+    Merge  [label="Merged line by line"];
+    Conf   [label="Conflict markers", color=red, fontcolor=red];
+
+    File -> Update [label=" you didn't change it "];
+    File -> Keep   [label=" the template didn't change it "];
+    File -> Merge  [label=" both changed it "];
+    Merge -> Conf  [label=" overlapping ", style=dashed, color=red, fontcolor=red];
+}
+```
+
+> Solve the conflicts (`<<<<<<<` markers) before pulling again. Files that aren't text, or that one side removed and the other changed, are kept as yours and reported as conflicts.
+
+The pulled versions are recorded in `.silence/templates.lock`, commit `.silence/` with your project so your teammates pull from the same base.
+
+## Private repositories
+
+Set `GITHUB_TOKEN` to pull from private repositories (and to avoid GitHub's rate limit):
+
+```sh
+$ GITHUB_TOKEN=ghp_... silence pull
+```
+
+## Admin panels
+
+An admin panel can be pulled into `admin/` like any template, as long as it uses Silence's internal endpoints (see [Custom admin panels](/guide/reference/custom_admin)).
+
+> The IISSI-2 admin panel (`DEAL-US/silence-v3-admin-panel-uikit`) uses the old Silence's admin API (`/_silence/v1`), so it doesn't work with Silence.
+
+Get more details at [`silence::backend::templates`](/auto_api/silence/backend/templates/index.html).

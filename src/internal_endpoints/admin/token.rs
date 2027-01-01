@@ -20,8 +20,8 @@ impl AnyExt for TokenIssuer {
     }
 }
 
-/// TODO: add docs here.
-#[typetag::serde(name = "TestsManager")]
+/// Issues a new session token for the user given at the `id` route param.
+#[typetag::serde(name = "TokenIssuer")]
 #[async_trait]
 impl AnyHttpExecutor for TokenIssuer {
     async fn execute(&self, cx: PipelineCx, _db_conns: DbConns) -> PipelineResult {
@@ -34,22 +34,22 @@ impl AnyHttpExecutor for TokenIssuer {
 
         let mut response = response.unwrap_or_default();
 
-        let ParamValue::Client(Some(user_id)) =
-            request_params.get("id").ok_or(RequestError::new(
+        let user_id = match request_params.get("id") {
+            Some(ParamValue::Client(Some(user_id))) => user_id.parse::<UserId>().map_err(|_| {
+                RequestError::new(
+                    StatusCode::BAD_REQUEST,
+                    format!("The user id `{}` is not valid.", user_id).into(),
+                )
+            })?,
+            _ => Err(RequestError::new(
                 StatusCode::BAD_REQUEST,
                 "The `user_id` wasn't provided.".into(),
-            ))?
-        else {
-            unreachable!()
+            ))?,
         };
 
         // Issue the new token.
         let token = InMemoryToken
-            .new(
-                _db_conns,
-                user_id.parse::<UserId>().unwrap(),
-                Some("main".into()),
-            )
+            .new(_db_conns, user_id, Some("main".into()))
             .await?;
 
         *response.body_mut() = Some(BodyValue::Json(json!({"token": token})));

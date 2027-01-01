@@ -23,7 +23,7 @@ impl AnyExt for Status {
     }
 }
 
-/// TODO: add docs here.
+/// Announces the runtime's info (`StatusOperation::Info`) or health (`StatusOperation::Health`).
 #[typetag::serde(name = "Status")]
 #[async_trait]
 impl AnyHttpExecutor for Status {
@@ -52,7 +52,29 @@ impl AnyHttpExecutor for Status {
                 })));
             }
             StatusOperation::Health => {
-                todo!()
+                let _db_conns: DbConns = databases::DatabasesManager::acquire().into();
+
+                let mut db_health = HashMap::<CompactString, Option<CompactString>>::new();
+
+                // Ping all loaded databases.
+                for (db_id, db_conn) in _db_conns {
+                    let res = db_conn
+                        .execute(DatabaseInput::Query("SELECT 1".into()))
+                        .await
+                        .err()
+                        .map(|err| err.to_compact_string());
+
+                    db_health.insert(db_id, res);
+                }
+
+                if db_health.values().any(|err| err.is_some()) {
+                    *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+                }
+
+                *response.body_mut() = Some(BodyValue::Json(json!({
+                    "healthy": db_health.values().all(|err| err.is_none()),
+                    "databases": db_health,
+                })));
             }
         }
 

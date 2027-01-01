@@ -1,0 +1,60 @@
+# Tests
+
+Tests are executed by the admin panel in your browser, they're stored in the project so they can be shared and versioned.
+
+## Endpoint tests
+
+An endpoint's tests are defined in the JSON files of the `tests/` folder: each test targets an endpoint by its id, with the params to send and the expected response's status:
+
+```json
+[
+    {
+        "name": "Get a degree",
+        "target_endpoint_id": "Degrees_GetOne",
+        "description": "Returns an existing degree.",
+        "route_params": { "id": "1" },
+        "query_params": {},
+        "body": {},
+        "response": { "status": 200 }
+    },
+    {
+        "name": "Get a degree without session",
+        "target_endpoint_id": "Degrees_GetOne",
+        "route_params": { "id": "1" },
+        "anonymous": true,
+        "response": { "status": 401 }
+    }
+]
+```
+
+A test passes if the response's status is the expected one (or any `2xx` if none is set). Tests are requested with the test session (a user chosen in the admin panel), `anonymous` tests are requested without it.
+
+> A token in a test's response (e.g. a login) becomes the test session, so the following tests are requested as that user.
+
+## Generated tests
+
+Silence generates an endpoint's tests from the database (`GET`/`POST /api/internal/admin/tests/generate/{endpoint_id}`, or the "Generate tests" button):
+
+- A request with values from an existing row, which should succeed.
+- A request without session, which should be rejected (`401`), if the endpoint requires a session.
+- A request for a missing row, which should not be found (`404`), for `GET` by id endpoints.
+
+`POST` saves them into `tests/generated.json` (or the `target_file` query param), skipping the ones that already exist.
+
+## Composed tests
+
+Composed tests chain tests into a flow (e.g. signup, login, create a post and read it), they're defined in the JSON files of the `tests/composed/` folder:
+
+```json
+[
+    {
+        "name": "Post flow",
+        "description": "A new user creates a post and reads it.",
+        "steps": ["Signup", "Login", "Create a post", "Get the post"]
+    }
+]
+```
+
+Steps are the names of endpoint tests, executed in order, stopping at the first failure.
+
+Get more details at [`silence::endpoint_test::EndpointTest`](/auto_api/silence/endpoint_test/struct.EndpointTest.html) and [`silence::composed_test::ComposedTest`](/auto_api/silence/composed_test/struct.ComposedTest.html).

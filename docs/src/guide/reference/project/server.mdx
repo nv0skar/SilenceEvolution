@@ -1,0 +1,22 @@
+# Server
+
+The listening address is set with `listening_addr`, whether to serve the project's front-end (`web/`, or `static/` if it exists) with `serve_static_files` and whether to serve the project's admin panel (`admin/`) instead of the embedded one with `prefer_remote_admin`:
+
+```json
+{
+    "listening_addr": "127.0.0.1:8080",
+    "serve_static_files": true,
+    "prefer_remote_admin": true,
+    "allowed_hosts": ["myapp.example.com"]
+}
+```
+
+> The embedded admin panel is served if the project has no `admin/` folder.
+
+## Internal endpoints' security
+
+The internal endpoints (`/api/internal/...`) only accept requests whose `Origin` (if sent) matches their `Host`, so other websites cannot use the admin's session. When listening on a loopback address, the `Host` must be `localhost`, `127.0.0.1` or `[::1]`, otherwise the hosts in `allowed_hosts` are allowed.
+
+> When listening on a loopback address, the internal endpoints don't require the `admin` role, as only you can reach them. Listen on a public address (e.g. `0.0.0.0:8080`) and they require it again.
+
+Get more details at [`silence::internal_endpoints::local_guard::LocalGuard`](/auto_api/silence/internal_endpoints/local_guard/struct.LocalGuard.html).

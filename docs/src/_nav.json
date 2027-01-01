@@ -1,0 +1,28 @@
+[
+    {
+        "text": "Guide",
+        "link": "/guide/start/introduction",
+        "activeMatch": "/guide/"
+    },
+    {
+        "text": "Latest release",
+        "link": "https://github.com/nv0skar/SilenceEvolution/releases/latest"
+    },
+    {
+        "text": "API reference",
+        "items": [
+            {
+                "text": "silence",
+                "link": "/auto_api/silence/index.html"
+            },
+            {
+                "text": "waveless",
+                "link": "https://nv0skar.github.io/waveless"
+            }
+        ]
+    },
+    {
+        "text": "Oscar AG",
+        "link": "https://nv0skar.eu.org"
+    }
+]

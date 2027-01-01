@@ -21,7 +21,7 @@ impl AnyExt for PasswordHasherStep {
 }
 
 /// TODO: add docs here.
-#[typetag::serde(name = "EndpointManager")]
+#[typetag::serde(name = "PasswordHasherStep")]
 #[async_trait]
 impl AnyHttpExecutor for PasswordHasherStep {
     async fn execute(&self, cx: PipelineCx, _db_conns: DbConns) -> PipelineResult {
@@ -56,7 +56,9 @@ impl AnyHttpExecutor for PasswordHasherStep {
         };
 
         if let waveless_sql::auth::mysql::PasswordHashBackend::Argon2 = mysql_auth.password_hash() {
-            if let Some(ParamValue::Client(Some(password))) = request_params.get_mut("password") {
+            if let Some(ParamValue::Client(Some(password))) = request_params.get_mut("password")
+                && !password.is_empty()
+            {
                 let hasher =
                     Argon2::new(Algorithm::default(), Version::default(), Params::default());
 

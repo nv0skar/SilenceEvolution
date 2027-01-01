@@ -1,0 +1,45 @@
+# Authentication
+
+Authentication is enabled by setting `internal_params`: the users table (and its fields) and the roles table. Users log in with their email and password:
+
+```json
+"internal_params": {
+    "users": {
+        "table": "silence_users",
+        "fields": {
+            "id": "user_id",
+            "name": "name",
+            "email": "email",
+            "password": "password",
+            "active": null
+        }
+    },
+    "roles": "silence_roles"
+}
+```
+
+Use your own users table (e.g. `Students`) by setting its name and fields. `active` is optional, if set, inactive users cannot log in. The roles table has a `user_id` and a `role` column.
+
+> The users and roles tables are never discovered, so there are no auto-generated endpoints for them.
+
+## Sessions
+
+`POST /api/internal/login` checks the credentials and sets the session cookie (`Authorization`), which the browser sends on every request. The session token is also returned (`{"token": ...}`) and can be sent in the `Authorization` header instead (e.g. from tests).
+
+| Endpoint | Description |
+| --- | --- |
+| `POST /api/internal/login` | Logs in, with the user's `email` and `password`. |
+| `POST /api/internal/signup` | Creates a new user and logs in. |
+| `GET /api/internal/logout` | Closes the current session. |
+| `GET /api/internal/logout/all` | Closes all the user's sessions. |
+| `GET /api/internal/whoami` | Returns the logged in user. |
+
+> Sessions are kept in memory, they are closed when Silence stops.
+
+## Roles
+
+The `admin` role grants access to the admin panel's endpoints. If there is a single user, `GET /api/internal/bootstrap` gives it the `admin` role.
+
+Endpoints set whether they require a session (`require_auth`) and which roles are allowed (`allowed_roles`), see [Endpoints](/guide/reference/endpoints).
+
+Get more details at [`silence::config::InternalParams`](/auto_api/silence/config/struct.InternalParams.html).

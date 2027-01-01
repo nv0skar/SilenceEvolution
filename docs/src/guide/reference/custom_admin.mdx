@@ -1,0 +1,113 @@
+# Custom admin panels
+
+The admin panel is a static web app on top of the internal endpoints (see [Admin panel](/guide/reference/admin)), so you can replace it with your own, written with any framework.
+
+## Serving it
+
+Place the built panel in the project's `admin/` folder, with its `index.html` at `admin/index.html`. It's served at `/admin` instead of the embedded one while `prefer_remote_admin` is set (the default):
+
+- Files are served from `admin/` with their MIME type guessed from their extension.
+- Any other route under `/admin` is answered with `admin/index.html`, so client-side routers (e.g. `/admin/endpoints/MyEndpoint`) work on reload.
+- Routes with `..` are never served.
+
+> Remove `admin/` (or unset `prefer_remote_admin`) to go back to the embedded admin panel, which is always the fallback.
+
+Build it to be served from `/admin/`, e.g. with Vite:
+
+```ts
+// vite.config.ts
+export default defineConfig({
+    base: "/admin/",
+    build: { outDir: "admin" },
+});
+```
+
+## Authentication
+
+The panel is served from the same origin as the API, so the session cookie set by the login is sent with every request, there are no tokens to keep:
+
+```ts
+// Logs in, the response sets the session cookie.
+await fetch("/api/internal/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+});
+
+// Returns the logged in user, or 401 if there is no session.
+const whoami = await fetch("/api/internal/whoami");
+```
+
+The embedded login page works for custom panels too: `/auth?redirect=/admin` redirects back to the panel after logging in. The internal endpoints require the `admin` role: if there is a single user, `GET /api/internal/bootstrap` gives it the role.
+
+> When Silence listens on a loopback address, the internal endpoints don't require the `admin` role (see [Server](/guide/reference/project/server)), handy while developing your panel.
+
+## Calling the internal endpoints
+
+The routes of [Admin panel](/guide/reference/admin) are relative to `/api/internal/admin` (unless they start with `/api`). Bodies are JSON, and errors are answered with a status and a message:
+
+```json
+{
+    "error": {
+        "message": "Cannot find auto-generated endpoint with id `Nope`",
+        "metadata": null
+    },
+    "backtrace": []
+}
+```
+
+```ts
+async function api<T>(route: string, init?: RequestInit): Promise<T> {
+    const res = await fetch(`/api/internal/admin/${route}`, {
+        ...init,
+        headers: { "Content-Type": "application/json", ...init?.headers },
+    });
+
+    const body = await res.json().catch(() => null);
+
+    if (!res.ok) throw new Error(body?.error?.message ?? `Error ${res.status}`);
+
+    return body as T;
+}
+
+const generated = await api<GeneratedEndpoint[]>("endpoints/generated");
+
+await api("endpoints/generated/Degrees_Put", { method: "POST" });
+```
+
+Silence's console is streamed through a WebSocket with the `ConsoleStream` subprotocol:
+
+```ts
+const socket = new WebSocket(`ws://${location.host}/api/upgrade/websockets`, "ConsoleStream");
+
+socket.onmessage = (message) => console.log(message.data);
+```
+
+## Requests from other origins
+
+Internal endpoints reject requests whose `Origin` doesn't match their `Host` (`403`), so a panel served from another origin cannot call them with the admin's session. While developing, proxy the API from your dev server without changing the `Host`, so both match:
+
+```ts
+// vite.config.ts
+export default defineConfig({
+    server: {
+        proxy: {
+            "/api": "http://127.0.0.1:8080", // `changeOrigin` must be unset.
+        },
+    },
+});
+```
+
+> Behind a reverse proxy or a domain, add its host to `allowed_hosts` (see [Server](/guide/reference/project/server)).
+
+## Distributing it
+
+Publish the panel's build in a GitHub repository (in its `admin/` folder) and pull it into any project as a template (see [Templates](/guide/reference/templates)):
+
+```sh
+$ silence pull --url your-user/your-admin-panel --path admin
+```
+
+Your users' changes to the panel are kept when they pull a new version.
+
+Get more details at [`silence::static_service`](/auto_api/silence/static_service/index.html).

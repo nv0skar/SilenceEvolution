@@ -1,0 +1,26 @@
+# `config.json` file
+
+The file `config.json` located in the root of the project's folder defines its settings. In this section, we will explore all of them.
+
+A minimal project only needs its database:
+
+```json
+{
+    "listening_addr": "127.0.0.1:8080",
+    "serve_static_files": true,
+    "databases_conn": {
+        "main": {
+            "host": "127.0.0.1:3306",
+            "username": "iissi_user",
+            "password": "iissi$user",
+            "db": "my_db"
+        }
+    }
+}
+```
+
+The settings can also be changed from the admin panel (or with `PUT /api/internal/admin/config`), which writes them back into `config.json`.
+
+> `listening_addr` cannot be changed while Silence is running. Changing `skip_discovery_tables` or `skip_endpoints_ids` reloads the endpoints.
+
+Get more details at [`silence::config::Config`](/auto_api/silence/config/struct.Config.html).

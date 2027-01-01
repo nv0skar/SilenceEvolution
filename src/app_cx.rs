@@ -30,6 +30,37 @@ use waveless_sql::generator::mysql::*;
 
 pub type ManyByFile<T> = CheapVec<(Option<PathBuf>, CheapVec<T>)>;
 
+/// Project's folder where user-defined tests are stored.
+pub const TESTS_DIR: &str = "tests";
+
+/// Project's folder where user-defined composed tests are stored.
+/// NOTE: this folder is inside `TESTS_DIR`, so it is skipped when loading the tests.
+pub const COMPOSED_TESTS_DIR: &str = "tests/composed";
+
+/// An auto-generated endpoint and whether it's served.
+#[derive(Clone, Serialize, Getters, Debug)]
+#[getset(get = "pub")]
+pub struct GeneratedEndpoint {
+    #[serde(flatten)]
+    endpoint: SimpleEndpoint,
+    table: Option<CompactString>,
+    status: GeneratedEndpointStatus,
+    /// The user-defined endpoint that replaces this endpoint.
+    replaced_by: Option<CompactString>,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneratedEndpointStatus {
+    Enabled,
+    /// Its id is in `Config::skip_endpoints_ids`.
+    Disabled,
+    /// Its table is in `Config::skip_discovery_tables`.
+    TableDisabled,
+    /// A user-defined endpoint has the same route.
+    Replaced,
+}
+
 #[derive(Constructor, Getters, Debug)]
 #[getset(get = "pub")]
 pub struct AppCx {
@@ -37,6 +68,7 @@ pub struct AppCx {
     #[getset(skip)]
     simple_endpoints_by_file: RwLock<ManyByFile<SimpleEndpoint>>,
     endpoint_tests_by_file: RwLock<ManyByFile<EndpointTest>>,
+    composed_tests_by_file: RwLock<ManyByFile<ComposedTest>>,
     workspace_root: PathBuf,
 }
 
@@ -106,7 +138,7 @@ impl AppCx {
         };
 
         // Loads user-defined endpoints (Borrowed from the `waveless_compiler`).
-        let endpoints_by_file = Self::load_from_dir::<_, SimpleEndpoint>("endpoints")
+        let endpoints_by_file = Self::load_from_dir::<_, SimpleEndpoint>("endpoints", &[])
             .await?
             .unwrap_or_default();
 
@@ -124,14 +156,21 @@ impl AppCx {
         }
 
         // Loads user's tests.
-        let tests_by_file = Self::load_from_dir::<_, EndpointTest>("tests")
+        let tests_by_file = Self::load_from_dir::<_, EndpointTest>(TESTS_DIR, &["composed"])
             .await?
             .unwrap_or_default();
+
+        // Loads user's composed tests.
+        let composed_tests_by_file =
+            Self::load_from_dir::<_, ComposedTest>(COMPOSED_TESTS_DIR, &[])
+                .await?
+                .unwrap_or_default();
 
         Ok(Some(Self {
             config: RwLock::new(config),
             simple_endpoints_by_file: RwLock::new(endpoints_by_file),
             endpoint_tests_by_file: RwLock::new(tests_by_file),
+            composed_tests_by_file: RwLock::new(composed_tests_by_file),
             workspace_root,
         }))
     }
@@ -152,6 +191,106 @@ impl AppCx {
         Ok(())
     }
 
+    /// Returns all auto-generated endpoints (including the ones that are not served) with their status.
+    pub async fn get_generated_endpoints(&self) -> Result<CheapVec<GeneratedEndpoint>> {
+        let config_guard = self.config.read().await;
+
+        if config_guard.databases_conn().is_none() {
+            return Ok(CheapVec::new());
+        }
+
+        // Internal tables are never discovered.
+        let internal_tables = config_guard
+            .internal_params()
+            .to_owned()
+            .map(|internal_params| {
+                CheapVec::from_vec(vec![
+                    internal_params.users().table().to_owned(),
+                    internal_params.roles().to_owned(),
+                ])
+            })
+            .unwrap_or_default();
+
+        let (generated_endpoints, _) = MySQLSchemaDiscovery::new("main".into(), internal_tables)
+            .generate(DatabasesManager::acquire().into())
+            .await?;
+
+        let user_endpoints = self
+            .simple_endpoints_by_file
+            .read()
+            .await
+            .iter()
+            .flat_map(|(_, simple_endpoints)| simple_endpoints.to_owned())
+            .map(|simple_endpoint| -> Endpoint { simple_endpoint.into() })
+            .collect::<CheapVec<Endpoint>>();
+
+        generated_endpoints
+            .inner()
+            .iter()
+            .map(|endpoint| {
+                let table = match endpoint.metadata() {
+                    Some(MetadataKind::Map(metadata)) => metadata.get("table").cloned(),
+                    _ => None,
+                };
+
+                let replaced_by = user_endpoints
+                    .iter()
+                    .find(|user_endpoint| {
+                        user_endpoint.execution_target() == endpoint.execution_target()
+                    })
+                    .map(|user_endpoint| user_endpoint.id().to_owned());
+
+                let status = match (&replaced_by, &table) {
+                    (Some(_), _) => GeneratedEndpointStatus::Replaced,
+                    (None, Some(table)) if config_guard.skip_discovery_tables().contains(table) => {
+                        GeneratedEndpointStatus::TableDisabled
+                    }
+                    _ if config_guard.skip_endpoints_ids().contains(endpoint.id()) => {
+                        GeneratedEndpointStatus::Disabled
+                    }
+                    _ => GeneratedEndpointStatus::Enabled,
+                };
+
+                Ok(GeneratedEndpoint {
+                    endpoint: SimpleEndpoint::try_from(endpoint)?,
+                    table,
+                    status,
+                    replaced_by,
+                })
+            })
+            .collect()
+    }
+
+    /// Rebuilds the runtime's endpoints (discovering the database's schema again) and the router.
+    pub async fn reload_endpoints(&self) -> Result<()> {
+        let endpoints = self
+            .build_runtime_endpoints()
+            .await
+            .wrap_err("There was an issue while discovering database's endpoints.")?;
+
+        // Add the endpoints to the runtime context.
+        {
+            let mut executor_build_guard = RuntimeCx::acquire().build().write().await;
+            *executor_build_guard.endpoints_mut() = endpoints;
+        }
+
+        // Rebuild the router.
+        RuntimeCx::acquire().build_router().await
+    }
+
+    /// Serves again an auto-generated endpoint disabled by its id (see `Config::skip_endpoints_ids`).
+    pub async fn regenerate_endpoint(&self, id: CompactString) -> Result<()> {
+        self.config
+            .write()
+            .await
+            .skip_endpoints_ids_mut()
+            .retain(|skipped_id| *skipped_id != id);
+
+        self.set_config().await?;
+
+        self.reload_endpoints().await
+    }
+
     /// Converts the Silence's app's endpoints (`SimpleEndpoint`) into Waveless' endpoints and discovers the database's schema to automatically generate endpoints.
     pub(crate) async fn build_runtime_endpoints(
         &self,
@@ -169,15 +308,33 @@ impl AppCx {
                     listening_addr
                 );
 
-                endpoints.inner_mut().iter_mut().for_each(|endpoint| {
-                    *endpoint.auth_mut() = AuthBuilder::default()
-                        .level(AuthLevel::InjectWhenAvailable)
-                        .build()
-                        .unwrap();
-                });
+                // NOTE: only role-restricted endpoints are relaxed, the ones that only require a session
+                // (e.g. `Whoami`) still require it, as they cannot work without a user.
+                endpoints
+                    .inner_mut()
+                    .iter_mut()
+                    .filter(|endpoint| !endpoint.auth().allowed_roles().is_empty())
+                    .for_each(|endpoint| {
+                        *endpoint.auth_mut() = AuthBuilder::default()
+                            .level(AuthLevel::InjectWhenAvailable)
+                            .build()
+                            .unwrap();
+                    });
             }
             _ => (),
         }
+
+        drop(_config_guard);
+
+        // Guard all internal endpoints against requests forged by other websites (see `internal_endpoints::local_guard`).
+        endpoints.inner_mut().iter_mut().for_each(|endpoint| {
+            if let ExecutionTarget::Http(http_target) = endpoint.execution_target_mut()
+                && let Some(execution_pipeline) = http_target.execution_pipeline_mut().take()
+            {
+                *http_target.execution_pipeline_mut() =
+                    Some(local_guard::LocalGuard::wrap(execution_pipeline));
+            }
+        });
 
         // Converts user-defined endpoints.
         let simple_endpoints = self.simple_endpoints_by_file.read().await;
@@ -214,6 +371,22 @@ impl AppCx {
                     .iter()
                     .cloned()
                     .filter(|endpoint: &Endpoint| !skip_endpoint_ids.contains(endpoint.id())) // won't add endpoints whose id is in `Config::skip_endpoints_ids`.
+                    .filter(|endpoint: &Endpoint| {
+                        // User-defined endpoints replace the auto-generated endpoints with the same route.
+                        match endpoints.inner().iter().find(|_endpoint| {
+                            _endpoint.execution_target() == endpoint.execution_target()
+                        }) {
+                            Some(_endpoint) => {
+                                debug!(
+                                    "Auto-generated endpoint `{}` replaced by `{}`.",
+                                    endpoint.id(),
+                                    _endpoint.id()
+                                );
+                                false
+                            }
+                            None => true,
+                        }
+                    })
                     .collect::<CheapVec<Endpoint>>(),
             )?)?;
         }
@@ -315,11 +488,13 @@ impl AppCx {
 
     /// Add an endpoint that will be loaded into the runtime and saved into the given file.
     /// NOTE: any modification of the endpoint file that hasn't been loaded into the app context will be lost.
+    /// Adds a new user-defined endpoint. Auto-generated endpoints with the same route are replaced by it.
+    /// Returns the ids of the replaced endpoints.
     pub async fn add_endpoint(
         &self,
         target_path: CompactString,
         endpoint: SimpleEndpoint,
-    ) -> Result<()> {
+    ) -> Result<CheapVec<CompactString>> {
         if !target_path.ends_with(".json") {
             bail!("Target file doesn't end with `.json`.");
         }
@@ -329,12 +504,23 @@ impl AppCx {
         }
 
         // Add the endpoint to the runtime context.
-        {
+        let replaced = {
             let mut executor_build_guard = RuntimeCx::acquire().build().write().await;
             let endpoints = executor_build_guard.endpoints_mut();
 
-            endpoints.add(endpoint.to_owned().into())?; // This can fail, as the endpoint might already exist.
-        }
+            let new_endpoint: Endpoint = endpoint.to_owned().into();
+
+            // Replace the auto-generated endpoints with the same route.
+            let replaced = Self::replaced_endpoints(endpoints, &new_endpoint);
+
+            endpoints
+                .inner_mut()
+                .retain(|_endpoint| !replaced.contains(_endpoint.id()));
+
+            endpoints.add(new_endpoint)?; // This can fail, as the endpoint might already exist.
+
+            replaced
+        };
 
         // Rebuild the router.
         RuntimeCx::acquire().build_router().await?;
@@ -380,7 +566,27 @@ impl AppCx {
         )
         .await?;
 
-        Ok(())
+        Ok(replaced)
+    }
+
+    /// Returns the ids of the auto-generated endpoints that would be replaced by the given endpoint (those with the same route).
+    fn replaced_endpoints(
+        endpoints: &waveless_commons::endpoint::Endpoints,
+        new_endpoint: &Endpoint,
+    ) -> CheapVec<CompactString> {
+        endpoints
+            .inner()
+            .iter()
+            .filter(|endpoint| match endpoint.execution_target() {
+                ExecutionTarget::Http(http_target) => {
+                    *http_target.auto_generated()
+                        && !is_endpoint_internal(endpoint)
+                        && endpoint.execution_target() == new_endpoint.execution_target()
+                }
+                _ => false,
+            })
+            .map(|endpoint| endpoint.id().to_owned())
+            .collect()
     }
 
     /// Modify endpoint's attributes.
@@ -505,7 +711,12 @@ impl AppCx {
 
         drop(build); // drop the lock to be able to write to the runtime build.
 
-        RuntimeCx::acquire().build_router().await?; // Rebuild the runtime's router.
+        // Rebuild the runtime's router. The schema is discovered again for user-defined endpoints,
+        // as they might have replaced auto-generated endpoints.
+        match auto_generated {
+            true => RuntimeCx::acquire().build_router().await?,
+            false => self.reload_endpoints().await?,
+        }
 
         // If the endpoint was auto-generated it means that the app's config has been modified,
         // we have to set the config (cannot be done before because the lock is held by `build`).
@@ -537,7 +748,7 @@ impl AppCx {
         let mut endpoint_tests_by_file = self.endpoint_tests_by_file.read().await.to_owned();
 
         let workspace_root = get_workspace_root("config.json").unwrap_or(current_dir()?);
-        let tests_dir = workspace_root.join("tests");
+        let tests_dir = workspace_root.join(TESTS_DIR);
 
         // Make paths relative to the project's endpoints folder.
         endpoint_tests_by_file.iter_mut().for_each(|(path_buf, _)| {
@@ -577,7 +788,7 @@ impl AppCx {
 
         let workspace_root = get_workspace_root("config.json").unwrap_or(current_dir()?);
 
-        let tests_dir = workspace_root.join("tests");
+        let tests_dir = workspace_root.join(TESTS_DIR);
 
         let mut target_path = PathBuf::from(target_path);
 
@@ -676,9 +887,177 @@ impl AppCx {
         Ok(target_path)
     }
 
+    /// Returns a composed test given it's name.
+    pub async fn get_composed_test(
+        &self,
+        name: CompactString,
+    ) -> Result<Option<(Option<PathBuf>, ComposedTest)>> {
+        for (target_path, composed_tests) in self.get_composed_tests().await? {
+            for composed_test in composed_tests {
+                if composed_test.name() == name {
+                    return Ok(Some((target_path, composed_test)));
+                }
+            }
+        }
+
+        Ok(None)
+    }
+
+    /// Returns user-defined composed tests.
+    pub async fn get_composed_tests(&self) -> Result<ManyByFile<ComposedTest>> {
+        let mut composed_tests_by_file = self.composed_tests_by_file.read().await.to_owned();
+
+        let workspace_root = get_workspace_root("config.json").unwrap_or(current_dir()?);
+        let composed_tests_dir = workspace_root.join(COMPOSED_TESTS_DIR);
+
+        // Make paths relative to the project's composed tests folder.
+        composed_tests_by_file.iter_mut().for_each(|(path_buf, _)| {
+            if let Some(path) = path_buf.to_owned() {
+                let path = Path::new(&path);
+                *path_buf = Some(
+                    path.strip_prefix(composed_tests_dir.to_owned())
+                        .unwrap_or(path)
+                        .to_path_buf(),
+                );
+            }
+        });
+
+        Ok(composed_tests_by_file)
+    }
+
+    pub async fn add_composed_test(
+        &self,
+        target_path: CompactString,
+        composed_test: ComposedTest,
+    ) -> Result<()> {
+        composed_test.validate()?;
+
+        if !target_path.ends_with(".json") {
+            bail!("Target file doesn't end with `.json`.");
+        }
+
+        // Check whether a composed test with the same name exists.
+        if self
+            .get_composed_test(composed_test.name().to_owned())
+            .await?
+            .is_some()
+        {
+            bail!(
+                "A composed test with the name `{}` already exists.",
+                composed_test.name()
+            )
+        };
+
+        let workspace_root = get_workspace_root("config.json").unwrap_or(current_dir()?);
+
+        let composed_tests_dir = workspace_root.join(COMPOSED_TESTS_DIR);
+
+        let mut target_path = PathBuf::from(target_path);
+
+        if !target_path.starts_with(&composed_tests_dir) {
+            target_path = composed_tests_dir.join(target_path)
+        };
+
+        {
+            let mut composed_tests_by_file_guard = self.composed_tests_by_file.write().await;
+
+            match composed_tests_by_file_guard
+                .iter_mut()
+                .find(|(opt_file, _)| {
+                    opt_file
+                        .to_owned()
+                        .map(|file| file == target_path)
+                        .unwrap_or(false)
+                }) {
+                Some((_, composed_tests)) => {
+                    // This flow assumes that the file already exists.
+                    composed_tests.push(composed_test);
+                }
+                None => {
+                    // While in this flow is not guaranteed that the file nor the directory exists.
+                    let composed_tests = CheapVec::from_vec(vec![composed_test.to_owned()]);
+
+                    composed_tests_by_file_guard
+                        .push((Some(target_path.to_owned()), composed_tests));
+                }
+            }
+        }
+
+        self.update_file(self.composed_tests_by_file.read().await, Some(target_path))
+            .await?;
+
+        Ok(())
+    }
+
+    pub async fn set_composed_test(
+        &self,
+        name: CompactString,
+        patch: ComposedTestPatch,
+    ) -> Result<()> {
+        let Some(mut composed_test) = self
+            .composed_tests_by_file
+            .read()
+            .await
+            .iter()
+            .cloned()
+            .flat_map(|(_, composed_tests)| composed_tests)
+            .find(|composed_test| *composed_test.name() == name)
+        else {
+            bail!("Couldn't find a composed test with the name {}", name);
+        };
+
+        // Delete the composed test.
+        let target_path = self.delete_composed_test(name).await?;
+
+        // Add the new composed test.
+        composed_test.apply(patch);
+
+        self.add_composed_test(
+            target_path
+                .map(|target_path| target_path.to_str().unwrap().to_compact_string())
+                .unwrap_or("default.json".to_compact_string()),
+            composed_test,
+        )
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn delete_composed_test(&self, name: CompactString) -> Result<Option<PathBuf>> {
+        let mut composed_tests_guard = self.composed_tests_by_file.write().await;
+
+        let Some((ix, target_path, composed_tests)) = composed_tests_guard
+            .iter_mut()
+            .map(|(target_path, composed_tests)| (target_path.to_owned(), composed_tests))
+            .map(|(target_path, composed_tests)| {
+                let ix = composed_tests
+                    .iter()
+                    .position(|composed_test| *composed_test.name() == name)?;
+
+                Some((ix, target_path, composed_tests))
+            })
+            .filter(|val| val.is_some())
+            .flatten()
+            .next()
+        else {
+            bail!("Couldn't find a composed test with the name {}", name);
+        };
+
+        composed_tests.remove(ix);
+
+        if let Some(target_path) = target_path.to_owned() {
+            self.update_file(composed_tests_guard.downgrade(), Some(target_path))
+                .await?;
+        }
+
+        Ok(target_path)
+    }
+
     /// Loads all simple type files from a given project's folder (Borrowed from the `waveless_compiler`).
+    /// NOTE: the `exclude` subfolders (relative to the given folder) are skipped.
     async fn load_from_dir<P: AsRef<Path>, T: Clone + DeserializeOwned + Debug + Send + Sync>(
         dir: P,
+        exclude: &[&str],
     ) -> Result<Option<ManyByFile<T>>> {
         let workspace_root = get_workspace_root("config.json").unwrap_or(current_dir()?);
 
@@ -690,12 +1069,15 @@ impl AppCx {
                     let mut generic_buff = ManyByFile::<T>::new();
 
                     generic_buff.append(
-                        &mut Self::walk_dirs::<T>(target_dir)
-                            .await?
-                            .iter()
-                            .cloned()
-                            .map(|(path, endpoints)| (Some(path), endpoints))
-                            .collect::<CheapVec<_>>(),
+                        &mut Self::walk_dirs::<T>(
+                            target_dir.to_owned(),
+                            exclude.iter().map(|dir| target_dir.join(dir)).collect(),
+                        )
+                        .await?
+                        .iter()
+                        .cloned()
+                        .map(|(path, endpoints)| (Some(path), endpoints))
+                        .collect::<CheapVec<_>>(),
                     );
 
                     debug!("Deserialized: {:#?}", generic_buff);
@@ -789,8 +1171,10 @@ impl AppCx {
     }
 
     /// Recursively walk and deserialize files through all subfolders in the given project's folder.
+    /// NOTE: the `exclude` folders are skipped.
     fn walk_dirs<T: Clone + DeserializeOwned + Send + Sync>(
         dir: PathBuf,
+        exclude: CheapVec<PathBuf>,
     ) -> BoxFuture<'static, Result<CheapVec<(PathBuf, CheapVec<T>)>>> {
         Box::pin(async move {
             let mut des_buff = CheapVec::<(PathBuf, CheapVec<T>)>::new();
@@ -799,9 +1183,13 @@ impl AppCx {
                 while let Ok(Some(file_entry)) = dir.next_entry().await {
                     let entry_metadata = file_entry.metadata().await?;
                     match entry_metadata.is_dir() {
+                        true if exclude.contains(&file_entry.path()) => debug!(
+                            "Skipping directory `{}` as it's excluded.",
+                            file_entry.path().display()
+                        ),
                         true => {
                             // Recurse into that directory.
-                            match Self::walk_dirs(file_entry.path()).await {
+                            match Self::walk_dirs(file_entry.path(), exclude.to_owned()).await {
                                 Ok(inner_des) => des_buff.append(&mut inner_des.to_owned()),
                                 Err(err) => return Err(err),
                             }

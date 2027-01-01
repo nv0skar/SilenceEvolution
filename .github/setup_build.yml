@@ -12,6 +12,7 @@
       bun-version: latest
 
 - name: Install frontend dependencies
+  working-directory: frontend
   run: bun install
 
 - name: Setup LLVM-MinGW Toolchain

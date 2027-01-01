@@ -1,5 +1,6 @@
 [alias]
-build-frontend = "exec bun run build"
+build-frontend = "exec bun run --cwd frontend build"
+doc-all = "doc --no-deps --document-private-items"
 
 [build]
 rustflags = ["--cfg", "tokio_unstable"]

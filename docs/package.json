@@ -1,0 +1,26 @@
+{
+    "name": "silence",
+    "version": "0.0.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "auto_api": "cargo +nightly doc-all && mkdir -p src/public && cp -r ../target/doc src/public/auto_api",
+        "build": "rspress build",
+        "dev": "rspress dev",
+        "preview": "rspress preview"
+    },
+    "dependencies": {
+        "@rspress/core": "2.0.21"
+    },
+    "devDependencies": {
+        "@types/node": "^26.6.12",
+        "@types/react": "^19.3.4",
+        "@types/react-dom": "^19.3.0",
+        "@viz-js/viz": "^3.32.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+        "rspress-plugin-katex": "^1.0.1",
+        "rspress-plugin-viz": "^0.2.7",
+        "@rspress/plugin-llms": "2.0.21"
+    }
+}

@@ -1,0 +1,25 @@
+{{ mark }}
+
+"use strict";
+
+import { INTERNAL_URL, toBody } from "./common.js";
+
+export const authAPI_auto = {
+    /** Logs in with a form's `FormData` (or an object), the session is kept in a cookie. */
+    login: async function (formData) {
+        const response = await axios.post(`${INTERNAL_URL}/login`, toBody(formData));
+        return response.data;
+    },
+
+    /** Returns the logged in user. */
+    whoami: async function () {
+        const response = await axios.get(`${INTERNAL_URL}/whoami`);
+        return response.data;
+    },
+
+    /** Closes the current session. */
+    logout: async function () {
+        const response = await axios.get(`${INTERNAL_URL}/logout`);
+        return response.data;
+    },
+};

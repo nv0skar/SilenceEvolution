@@ -1,0 +1,14 @@
+[
+    "cli",
+    {
+        "type": "dir",
+        "name": "project",
+        "label": "`config.json` file"
+    },
+    "endpoints",
+    "tests",
+    "js_api",
+    "templates",
+    "admin",
+    "custom_admin"
+]

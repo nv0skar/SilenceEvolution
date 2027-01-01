@@ -1,0 +1,35 @@
+# Quick start
+
+1. Download _Silence_ from the [releases](https://github.com/nv0skar/SilenceEvolution/releases) and make sure it's in your shell's `PATH`.
+2. Set up a MySQL (or MariaDB) database.
+3. Create a new project:
+
+```sh
+$ silence new MyProject -n my_db -u my_user -p my_password
+```
+
+> With the database's credentials, Silence creates its users and roles tables (`silence_users` and `silence_roles` by default) and writes them into `config.json`. Without them, fill in `databases_conn` in `config.json` afterwards.
+
+4. Run it:
+
+```sh
+$ cd MyProject
+$ silence run
+```
+
+The API is served at `http://127.0.0.1:8080/api/v1` and the admin panel at `http://127.0.0.1:8080/admin`. Sign up from the admin panel: if there is a single user, it's given the `admin` role.
+
+5. Pull the web front-end's template and generate its JS API:
+
+```sh
+$ silence pull
+$ silence api
+```
+
+Your front-end lives in `web/`: the generated JS API is in `web/js/api/`, one file per table (e.g. `degreesAPI_auto.getAll()`).
+
+## Next steps
+
+- Write your own endpoints, see [Endpoints](/guide/reference/endpoints).
+- Generate and run tests from the admin panel, see [Tests](/guide/reference/tests).
+- Use your own users table for authentication, see [Authentication](/guide/reference/project/authentication).

@@ -1,0 +1,74 @@
+# Endpoints
+
+Your endpoints are defined in the JSON files of the `endpoints/` folder, each file holds an array of endpoints. They can also be created and modified from the admin panel.
+
+```json
+[
+    {
+        "id": "GroupsBySubject",
+        "route": "/subjects/{subjectId}/groups",
+        "version": "v1",
+        "method": "get",
+        "query_params": ["year"],
+        "execute": {
+            "query": "SELECT group_id, group_name FROM groups WHERE subject_id = {subjectId} AND academic_year = {year}"
+        },
+        "description": "Returns the groups of a subject in a given year.",
+        "require_auth": true,
+        "allowed_roles": ["teacher"]
+    }
+]
+```
+
+The endpoint above is served at `GET /api/v1/subjects/{subjectId}/groups?year=...`.
+
+| Field | Description |
+| --- | --- |
+| `id` | Unique id. |
+| `route` | Route, with its params between braces (e.g. `/degrees/{id}`). |
+| `version` | Route's prefix after `/api` (e.g. `v1`). |
+| `method` | `get`, `post`, `put` or `delete`. |
+| `query_params` | Params read from the query string. |
+| `body_params` | Params read from the JSON body. |
+| `execute` | The SQL query (or queries) to execute. |
+| `description` | Description, shown in the admin panel and the JS API. |
+| `require_auth` | Whether a session is required. |
+| `inject_auth_metadata` | Whether the session's user is injected when there is a session, without requiring it. |
+| `allowed_roles` | Roles allowed to request it (any role if empty). |
+| `database` | Database to execute the query on (`main` by default). |
+
+## Queries
+
+Params are written between braces (`{year}`) and sent to MySQL as prepared statement's values, so they're safe from SQL injections. Silence's params are written between bars (`|user_id|`) and replaced before executing the query:
+
+| Param | Value |
+| --- | --- |
+| `\|user_id\|` | The session's user id (requires `require_auth` or `inject_auth_metadata`). |
+| `\|users_table\|`, `\|roles_table\|` | The users and roles tables. |
+| `\|user_id_field\|`, `\|user_name_field\|`, `\|user_email_field\|`, `\|user_password_field\|` | The users table's fields. |
+
+Several queries are executed sequentially with `queries`, only the ones marked with `include` are included in the response:
+
+```json
+"execute": {
+    "queries": [
+        { "query": "UPDATE accounts SET balance = balance - {amount} WHERE user_id = |user_id|", "include": false },
+        { "query": "SELECT balance FROM accounts WHERE user_id = |user_id|", "behaviour": "unique" }
+    ]
+}
+```
+
+> `behaviour` is `permissive` (default), `fail_on_empty` (the query must return a row) or `unique` (the query must return one row at most).
+
+With `owned_resource_field`, only the user whose id is in that field can modify a row, and it's set to the session's user id on inserts (it requires `require_auth`):
+
+```json
+"execute": {
+    "query": "UPDATE posts SET body = {body} WHERE post_id = {id}",
+    "owned_resource_field": "author_id"
+}
+```
+
+> Your endpoints replace the auto-generated endpoints with the same method and route (see [Endpoints discovery](/guide/reference/project/discovery)).
+
+Get more details at [`silence::simple_endpoint::SimpleEndpoint`](/auto_api/silence/simple_endpoint/struct.SimpleEndpoint.html).

@@ -3,15 +3,18 @@
 
 pub mod app_cx;
 pub mod backend;
+pub mod composed_test;
 pub mod config;
 pub mod endpoint_test;
 pub mod internal_endpoints;
 pub mod new;
+pub mod pull_ui;
 pub mod simple_endpoint;
 pub mod static_service;
 
 pub use app_cx::*;
 pub use backend::*;
+pub use composed_test::*;
 pub use endpoint_test::*;
 pub use internal_endpoints::*;
 pub use new::*;

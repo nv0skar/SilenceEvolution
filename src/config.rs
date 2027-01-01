@@ -22,6 +22,16 @@ pub struct Config {
     /// Whether to serve static files in the project's `./static` folder.
     serve_static_files: bool,
 
+    /// Whether to serve the project's admin panel (`./admin`, e.g. pulled from a template) instead of the embedded one.
+    /// NOTE: the embedded admin panel is used as a fallback if the project doesn't have one.
+    #[serde(default = "defaults_true", skip_serializing_if = "is_true")]
+    prefer_remote_admin: bool,
+
+    /// Hosts (`host[:port]`) allowed to reach the internal endpoints. If empty, only `localhost`
+    /// is allowed when listening on a loopback address (see `internal_endpoints::local_guard`).
+    #[serde(default, skip_serializing_if = "CheapVec::is_empty")]
+    allowed_hosts: CheapVec<CompactString>,
+
     /// Defines the internal parameters.
     internal_params: Option<InternalParams>,
 
@@ -35,6 +45,18 @@ pub struct Config {
 
     /// Defines MySQL connection config.
     databases_conn: Option<DatabasesConnectionConfig>,
+
+    /// Template repositories pulled into the project by `silence pull` (see `backend::templates`).
+    #[serde(
+        default = "templates::Template::defaults",
+        skip_serializing_if = "templates::Template::are_defaults"
+    )]
+    templates: CheapVec<templates::Template>,
+}
+
+/// Whether a field set to its default (`true`) is skipped when serializing.
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 impl Default for Config {
@@ -42,10 +64,13 @@ impl Default for Config {
         Self {
             listening_addr: Some(SocketAddr::new("127.0.0.1".parse().unwrap(), 8080)),
             serve_static_files: true,
+            prefer_remote_admin: true,
+            allowed_hosts: CheapVec::new(),
             internal_params: Default::default(),
             skip_discovery_tables: CheapVec::new(),
             skip_endpoints_ids: CheapVec::new(),
             databases_conn: Default::default(),
+            templates: templates::Template::defaults(),
         }
     }
 }
@@ -152,6 +177,12 @@ impl Default for DatabasesConnectionConfig {
 }
 
 impl Config {
+    /// Fields that cannot be changed while Silence is running.
+    pub const RESTART_FIELDS: &[&str] = &["listening_addr"];
+
+    /// Fields whose change requires the runtime's endpoints to be reloaded.
+    pub const RELOAD_FIELDS: &[&str] = &["skip_discovery_tables", "skip_endpoints_ids"];
+
     pub fn into_database_config(&self) -> CheapVec<DatabaseConfig> {
         let mut database_configs = CheapVec::new();
 

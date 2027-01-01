@@ -3,7 +3,8 @@
 
 use crate::*;
 
-/// TODO: add docs here.
+/// Serves the admin panel and auth pages (embedded, or the project's admin panel if `Config::prefer_remote_admin`)
+/// and the project's static files.
 #[derive(Clone, RustEmbed, Debug)]
 #[folder = "./target/frontend"]
 pub struct StaticService;
@@ -40,6 +41,12 @@ impl Service<Request<ConnBody>> for StaticService {
             );
 
             let body = match route.split('/').next() {
+                Some("admin")
+                    if let Some((content, mime_type)) = project_admin_file(&route).await =>
+                {
+                    response = response.header("Content-Type", mime_type);
+                    Some(content)
+                }
                 Some(route_part) => match route_part {
                     "admin" | "auth" | "internal_assets" => {
                         if let Some(file) = StaticService::get({
@@ -126,4 +133,37 @@ impl Service<Request<ConnBody>> for StaticService {
             }
         })
     }
+}
+
+/// Returns a file of the project's admin panel (`./admin`) and its mime type, falling back to its `index.html`
+/// (single page application). Returns none if the project doesn't have an admin panel or `Config::prefer_remote_admin` is unset.
+async fn project_admin_file(route: &str) -> Option<(Vec<u8>, &'static str)> {
+    if !*AppCx::acquire().config().read().await.prefer_remote_admin() {
+        return None;
+    }
+
+    let admin_dir = AppCx::acquire().workspace_root().join("admin");
+
+    let relative_path = route.trim_start_matches("admin").trim_start_matches('/');
+
+    // Listing directories outside `admin` is explicitly forbidden.
+    if relative_path.contains("..") {
+        return None;
+    }
+
+    let file_path = admin_dir.join(relative_path);
+
+    let file_path = match !relative_path.is_empty() && file_path.is_file() {
+        true => file_path,
+        false => admin_dir.join("index.html"),
+    };
+
+    let content = read(&file_path).await.ok()?;
+
+    Some((
+        content,
+        mime_guess::from_path(&file_path)
+            .first_raw()
+            .unwrap_or("text/plain"),
+    ))
 }

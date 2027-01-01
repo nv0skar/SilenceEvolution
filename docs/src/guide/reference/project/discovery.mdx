@@ -1,0 +1,24 @@
+# Endpoints discovery
+
+Silence discovers the main database's schema on start and generates these endpoints for every table (e.g. `Degrees`):
+
+| Id | Method | Route |
+| --- | --- | --- |
+| `Degrees_GetMany` | `GET` | `/api/v1/degrees` |
+| `Degrees_GetOne` | `GET` | `/api/v1/degrees/{id}` |
+| `Degrees_Post` | `POST` | `/api/v1/degrees` |
+| `Degrees_Put` | `PUT` | `/api/v1/degrees/{id}` |
+| `Degrees_Delete` | `DELETE` | `/api/v1/degrees/{id}` |
+
+Skip whole tables with `skip_discovery_tables` and single endpoints with `skip_endpoints_ids`:
+
+```json
+{
+    "skip_discovery_tables": ["Logs"],
+    "skip_endpoints_ids": ["Degrees_Delete"]
+}
+```
+
+> Deleting an auto-generated endpoint from the admin panel adds it to `skip_endpoints_ids`, regenerate it with `POST /api/internal/admin/endpoints/generated/{endpoint_id}`.
+
+Your endpoints replace the auto-generated endpoints with the same method and route, and deleting yours restores them. `GET /api/internal/admin/endpoints/generated` lists every auto-generated endpoint with its status (`enabled`, `disabled`, `table_disabled` or `replaced`).

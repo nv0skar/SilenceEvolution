@@ -1,0 +1,20 @@
+# Templates
+
+The template repositories pulled by `silence pull` are set under `templates`. Each one has a `name`, its GitHub repository (`repo`), the version to pull (a git tag, or `latest` for the latest tag) and the repository's folders (or files) that are pulled (`paths`):
+
+```json
+"templates": [
+    {
+        "name": "web",
+        "repo": "DEAL-US/silence-template-v3-ez-ui",
+        "version": "latest",
+        "paths": ["web"]
+    }
+]
+```
+
+> By default, the IISSI-2 web template is pulled.
+
+See [Templates](/guide/reference/templates) for how pulling works.
+
+Get more details at [`silence::backend::templates::Template`](/auto_api/silence/backend/templates/struct.Template.html).

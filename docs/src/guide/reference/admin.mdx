@@ -1,0 +1,75 @@
+# Admin panel
+
+The admin panel is served at `/admin`, and its login at `/auth`. It's embedded in Silence, unless the project has its own in `admin/` (see [Server](/guide/reference/project/server)).
+
+Everything it does goes through the internal endpoints below, which require the `admin` role (see [Authentication](/guide/reference/project/authentication)). Write your own admin panel (or script anything) with them.
+
+> Routes are relative to `/api/internal/admin`.
+
+## Endpoints
+
+| Method | Route | Description |
+| --- | --- | --- |
+| `GET` | `/api/internal/endpoints` | Lists all endpoints by file (yours, auto-generated and internal). |
+| `GET` | `/api/internal/endpoints/{endpoint_id}` | Gets an endpoint. |
+| `POST` | `endpoints` | Creates a new endpoint (into the `target_file` query param, `default.json` by default), returns the auto-generated endpoints it replaced. |
+| `PUT` | `endpoints/{endpoint_id}` | Modifies an existing endpoint. |
+| `DELETE` | `endpoints/{id}` | Deletes an endpoint (auto-generated ones are added to `skip_endpoints_ids`). |
+| `GET` | `endpoints/generate` | Discovers the database's schema again. |
+| `GET` | `endpoints/generated` | Lists all auto-generated endpoints with their status. |
+| `POST` | `endpoints/generated/{endpoint_id}` | Regenerates a deleted auto-generated endpoint. |
+| `GET` | `schema` | Returns the main database's tables, columns and foreign keys. |
+
+## Tests
+
+| Method | Route | Description |
+| --- | --- | --- |
+| `GET` | `tests` | Lists all tests by file. |
+| `GET` | `tests/{test_name}` | Gets a test. |
+| `POST` | `tests` | Creates a new test (into the `target_file` query param). |
+| `PUT` | `tests/{test_name}` | Modifies an existing test. |
+| `DELETE` | `tests/{test_name}` | Deletes a test. |
+| `GET` | `tests/composed` | Lists all composed tests by file. |
+| `GET` | `tests/composed/{name}` | Gets a composed test. |
+| `POST` | `tests/composed` | Creates a new composed test (into the `target_file` query param). |
+| `PUT` | `tests/composed/{name}` | Modifies an existing composed test. |
+| `DELETE` | `tests/composed/{name}` | Deletes a composed test. |
+| `GET` | `tests/generate/{endpoint_id}` | Generates an endpoint's tests without saving them. |
+| `POST` | `tests/generate/{endpoint_id}` | Generates and saves an endpoint's tests. |
+
+## Users
+
+| Method | Route | Description |
+| --- | --- | --- |
+| `GET` | `users` | Lists all users (without their passwords). |
+| `GET` | `users/{id}` | Gets a user. |
+| `POST` | `users` | Creates a new user. |
+| `PUT` | `users/{id}` | Modifies a user (an empty password keeps the current one). |
+| `DELETE` | `users/{id}` | Deletes a user. |
+| `DELETE` | `users/{id}/role` | Deletes a user's role. |
+| `POST` | `users/{id}/session` | Issues a session token for a user (e.g. to run tests as that user). |
+
+## Project
+
+| Method | Route | Description |
+| --- | --- | --- |
+| `GET` | `config` | Returns the project's settings. |
+| `PUT` | `config` | Modifies the project's settings (and writes `config.json`). |
+| `GET` | `frontend/api` | Returns whether the JS API's files are in sync. |
+| `POST` | `frontend/api` | Generates the JS API. |
+| `GET` | `databases` | Lists the loaded databases. |
+| `GET` | `databases/{id}` | Gets a loaded database. |
+| `POST` | `databases` | Loads a new database. |
+| `DELETE` | `databases/{id}` | Removes a database. |
+| `POST` | `databases/restore` | Restores the databases set in `config.json`. |
+
+## Runtime
+
+| Method | Route | Description |
+| --- | --- | --- |
+| `GET` | `/api/internal` | Returns the runtime's info. |
+| `GET` | `/api/internal/health` | Pings every database (`503` if any fails). |
+| `GET` | `/api/internal/loopback` | Whether Silence is listening on a loopback address (no authentication required). |
+| WebSocket | `/api/upgrade/websockets` | Streams Silence's console (subprotocol `ConsoleStream`). |
+
+Get more details at [`silence::internal_endpoints`](/auto_api/silence/internal_endpoints/index.html).
